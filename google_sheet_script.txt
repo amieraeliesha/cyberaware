@@ -1,0 +1,55 @@
+// CyberAware: saves quiz scores in this Google Sheet.
+// 1. Change the key below to a long random word of your own.
+// 2. Use the same key as SHEET_KEY in Streamlit's Secrets.
+const KEY = 'CHANGE-THIS-KEY';
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(20000);  // one person at a time, so numbers never clash
+    const message = JSON.parse(e.postData.contents);
+    if (KEY === 'CHANGE-THIS-KEY') return answer({error: 'Change the key in the script first'});
+    if (message.key !== KEY) return answer({error: 'Wrong key'});
+    if (message.action === 'start') return answer(start());
+    if (message.action === 'save') return answer(save(message));
+    if (message.action === 'load') return answer(load());
+    return answer({error: 'Unknown action'});
+  } catch (problem) {
+    return answer({error: String(problem)});
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function start() {
+  const store = PropertiesService.getScriptProperties();
+  const count = Number(store.getProperty('started') || 0);
+  store.setProperty('started', String(count + 1));
+  return {form: count % 2 === 0 ? 'A' : 'B'};
+}
+
+function save(message) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
+  if (sheet.getLastRow() === 0) sheet.appendRow(message.fields.concat('code'));
+  const rows = sheet.getDataRange().getValues();
+  const last = rows[0].length - 1;
+  const saved = rows.find(row => row[last] === message.person);
+  if (saved) return {number: saved[0]};
+  const number = 'P' + String(rows.length).padStart(2, '0');
+  sheet.appendRow([number, message.form].concat(message.marks, message.person));
+  SpreadsheetApp.flush();
+  return {number: number};
+}
+
+function load() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
+  if (sheet.getLastRow() < 2) return {rows: []};
+  const rows = sheet.getDataRange().getValues();
+  const names = rows.shift();
+  return {rows: rows.map(row => Object.fromEntries(names.map((name, i) => [name, row[i]])))};
+}
+
+function answer(data) {
+  return ContentService.createTextOutput(JSON.stringify(data))
+    .setMimeType(ContentService.MimeType.JSON);
+}

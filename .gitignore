@@ -1,0 +1,4 @@
+# Never upload the key or the results.
+.streamlit/secrets.toml
+results.csv
+__pycache__/
