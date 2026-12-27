@@ -1,0 +1,13 @@
+[theme]
+base = "light"
+primaryColor = "#1F3FD6"
+backgroundColor = "#FFFDF5"
+secondaryBackgroundColor = "#E9EDFF"
+textColor = "#14142B"
+
+[client]
+toolbarMode = "minimal"
+
+[server]
+# Keep a person's place for 30 minutes if their phone locks or loses signal.
+disconnectedSessionTTL = 1800
