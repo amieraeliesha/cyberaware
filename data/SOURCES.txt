@@ -1,0 +1,10 @@
+common_passwords.txt, english_words.txt, english_names.txt, test_leaked.txt
+  From the frequency lists in the Python package zxcvbn (MIT License),
+  Copyright (c) 2016 Daniel Wolf, based on zxcvbn by Dropbox, Inc.
+  test_leaked.txt holds 1,000 leaked passwords, picked at random, that are NOT
+  in common_passwords.txt. The checker never reads it. Only experiment.py does.
+phrase_words.txt
+  From the EFF large word list for passphrases, Electronic Frontier Foundation,
+  Creative Commons Attribution (CC BY).
+malay_words.txt
+  Written for this project.
