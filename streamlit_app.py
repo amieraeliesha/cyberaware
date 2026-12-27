@@ -1,274 +1,177 @@
-"""CyberAware on the web. Try it on this computer with:
+"""CyberAware password checker. Try it on this computer with:
 
     pip install -r requirements.txt
     streamlit run streamlit_app.py
 """
-import base64
 import html
-import random
-import uuid
+import secrets
 
 import requests
 import streamlit as st
 
-import analysis
-import storage
-from questions import FORM_A, FORM_B, LESSON, TOPICS
+import checker
+import experiment
+import leaks
 
-st.set_page_config(page_title="Is it real, or is it bait?", page_icon="🎣",
+st.set_page_config(page_title="How fast can it be guessed?", page_icon="🔑",
                    layout="centered")
 state = st.session_state
-state.setdefault("screen", "home")
+state.setdefault("password", "")
+
+COLOURS = ["#C62828", "#D9580D", "#B98900", "#2E7D32", "#1F3FD6"]
+EXAMPLES = ["P@ssw0rd1!", "Sayang123!", "Aina2003!", "orbit cactus violin maple tundra"]
 
 STYLE = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400..900&display=swap');
-.stApp, .stApp p, .stApp button, .stApp h1, .stApp h2 {
+.stApp, .stApp p, .stApp button, .stApp input, .stApp h1, .stApp h2 {
   font-family: Archivo, 'Segoe UI', Arial, sans-serif; color: #14142B; }
-.stApp { background: BACKGROUND; }
+.stApp { background: #FFFDF5; }
 [data-testid="stHeader"] { display: none; }
-[data-testid="stMainBlockContainer"] { padding: 1.25rem 1.25rem 5rem; max-width: 780px; }
-.stApp h1 { font-size: clamp(2.4rem, 12vw, 3.4rem); line-height: 1; font-weight: 900;
-  letter-spacing: -.02em; padding: 1rem 0; margin: 0; }
-.stApp h2 { font-size: 1.55rem; line-height: 1.25; font-weight: 800; padding: 0; margin: .2rem 0 0; }
-.stApp .big { font-size: 1.2rem; line-height: 1.45; margin: 0; }
-.stApp .small { font-size: .95rem; line-height: 1.45; margin: 0; }
-.top { display: flex; justify-content: space-between; gap: 1rem; background: #14142B;
-  padding: .8rem 1rem; }
-.stApp .top b { color: #FFD02E; font-weight: 900; }
-.top span { color: #FFF; font-weight: 600; }
-.track { height: 8px; background: #DAD8CC; margin-bottom: 1.2rem; }
-.track div { height: 8px; background: #1F3FD6; }
-.stApp .topic { color: #1F3FD6; font-weight: 700; margin: 0; }
-.bait { display: block; width: 100%; max-width: 290px; margin: auto; }
-/* Buttons */
+[data-testid="stMainBlockContainer"] { padding: 0 1.25rem 5rem; max-width: 780px; }
+.hero { background: #FFD02E; margin: 0 -1.25rem; padding: 1.6rem 1.25rem 1.4rem; }
+.stApp .hero h1 { font-size: clamp(2.2rem, 9.5vw, 3.4rem); line-height: 1; font-weight: 900;
+  letter-spacing: -.02em; padding: 0; margin: 0 0 .7rem; }
+.stApp .hero p { font-size: 1.1rem; line-height: 1.45; margin: 0; }
+.stApp h2 { font-size: 1.4rem; line-height: 1.25; font-weight: 800; padding: 0; margin: .6rem 0 .4rem; }
 .stButton button { background: #14142B; border: 2px solid #14142B; border-radius: 4px;
-  min-height: 3.2rem; padding: .5rem 1.8rem; }
-.stButton button p { color: #FFD02E; font-weight: 700; font-size: 1.1rem; }
+  min-height: 2.9rem; }
+.stButton button p { color: #FFD02E; font-weight: 700; }
 .stButton button:hover, .stButton button:focus-visible { background: #1F3FD6; border-color: #1F3FD6; }
 .stButton button:hover p { color: #FFF; }
-/* Answers, drawn as cards */
-[data-testid="stRadio"], [data-testid="stRadio"] > div { width: 100%; }
-[data-testid="stRadio"] [role="radiogroup"] { gap: .7rem; width: 100%;
-  align-items: stretch; }
-[data-testid="stRadio"] [role="radiogroup"] label { width: 100%; margin: 0; padding: .85rem 1rem;
-  background: #FFF; border: 2px solid #DAD8CC; border-radius: 4px; cursor: pointer; }
-[data-testid="stRadio"] [role="radiogroup"] label:hover { border-color: #1F3FD6; }
-[data-testid="stRadio"] [role="radiogroup"] label:has(input:checked) { background: #FFD02E; border-color: #14142B; }
-[data-testid="stRadio"] [role="radiogroup"] label p { font-size: 1.1rem; line-height: 1.35;
-  overflow-wrap: anywhere; }
-/* Lesson and scores */
-.point { display: flex; gap: .9rem; margin: 1rem 0; }
-.point b { flex: none; width: 2.1rem; height: 2.1rem; line-height: 2.1rem; text-align: center;
-  background: #14142B; color: #FFD02E; }
-.point p { margin: .2rem 0 0; font-size: 1.1rem; line-height: 1.4; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: .7rem; margin: 1rem 0; }
-.tile { border: 2px solid #14142B; background: #FFF; padding: .7rem 1rem; }
-.tile p { margin: 0; font-weight: 600; font-size: .95rem; }
-.tile b { font-size: 2rem; font-weight: 900; }
-@media (max-width: 480px) { .tile:last-child:nth-child(odd) { grid-column: 1 / -1; } }
-.stApp .before { background: #FFD02E; } .stApp .after { background: #1F3FD6; }
-.stApp .tile.after p, .stApp .tile.after b { color: #FFF; }
-.key { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; font-size: .95rem; margin-bottom: .6rem; }
+.verdict { border: 2px solid #14142B; background: #FFF; padding: 1rem 1.1rem; }
+.stApp .verdict .word { font-size: 2.2rem; font-weight: 900; line-height: 1.1; margin: 0; }
+.stApp .verdict p { margin: .3rem 0 0; font-size: 1.05rem; line-height: 1.45; }
+.meter { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin: .8rem 0; }
+.meter i { height: 12px; background: #E4E2D6; }
+.pieces { display: flex; flex-wrap: wrap; gap: .5rem; }
+.piece { border: 2px solid #14142B; background: #FFD02E; padding: .4rem .7rem; max-width: 100%; }
+.piece.free { background: #FFF; border-color: #BDBBAF; }
+.piece b { display: block; font-family: 'Courier New', monospace; font-size: 1.15rem;
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.piece span { font-size: .9rem; }
+.stApp .small { font-size: .95rem; line-height: 1.45; margin: 0; }
+.stApp li { font-size: 1.05rem; line-height: 1.45; margin-bottom: .35rem; }
+.phrase { border: 2px solid #14142B; background: #1F3FD6; color: #FFF; padding: 1.1rem;
+  font-size: 1.4rem; font-weight: 800; overflow-wrap: anywhere; }
+.bar { margin: 1rem 0; }
+.stApp .bar p { margin: 0 0 .3rem; font-weight: 700; }
+.bar div { display: flex; align-items: center; gap: .6rem; margin: 3px 0; }
+.bar i { height: 16px; min-width: 2px; }
+.key { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; }
 .key i { display: inline-block; width: 1rem; height: 1rem; margin-right: .5rem; vertical-align: -2px; }
-.bar { margin: .7rem 0; }
-.bar p { display: flex; justify-content: space-between; margin: 0 0 .25rem; }
-.bar div { background: #EFEDE2; }
-.bar div div { height: 13px; }
 </style>
 """
 
-BAIT = """
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 0 330 450" width="330" height="450"
-     font-family="Segoe UI, Roboto, Arial, sans-serif">
-<rect x="42" y="222" width="300" height="220" fill="#14142B"/>
-<rect x="30" y="210" width="300" height="220" fill="#FFF" stroke="#14142B" stroke-width="3"/>
-<text x="54" y="281" font-size="16" font-weight="700" fill="#5B5B70">Unknown number</text>
-<text x="54" y="316" font-size="22" font-weight="800" fill="#14142B">Congratulations!</text>
-<text x="54" y="344" font-size="22" font-weight="800" fill="#14142B">You won a new phone.</text>
-<rect x="54" y="364" width="252" height="44" fill="#1F3FD6"/>
-<text x="180" y="392" font-size="18" font-weight="700" fill="#FFF" text-anchor="middle">Claim it now</text>
-<g fill="none" stroke="#14142B"><path d="M230 0V92" stroke-width="4"/><circle cx="230" cy="104" r="12" stroke-width="7"/>
-<path d="M230 116V200A36 36 0 0 1 158 200V180" stroke-width="12"/></g>
-<path d="M158 140L138 204L158 192L178 204Z" fill="#14142B"/>
-</svg>
-"""
+
+def use(password):
+    state.password = password
 
 
-# ---------- small helpers ----------
-def go(screen, **values):
-    state.screen = screen
-    state.update(values)
+def make_phrase():
+    # secrets picks at random in a way that an attacker cannot predict.
+    words = checker.read("phrase_words.txt")
+    state.phrase = " ".join(secrets.choice(words) for _ in range(5))
 
 
-def top_bar(right, progress=None):
-    track = "" if progress is None else (
-        f'<div class="track"><div style="width:{100 * progress:.0f}%"></div></div>')
-    st.html(f'<div class="top"><b>CyberAware</b><span>{right}</span></div>{track}')
+# ---------- the three parts of the page ----------
+def check_tab():
+    st.html('<p class="small"><b>Try an example, not your real password.</b> This page does '
+            "not save what you type, but a real password belongs only on its own site.</p>")
+    st.text_input("Type a password, then press Enter", key="password", type="password",
+                  max_chars=64, autocomplete="off")
+    for column, example in zip(st.columns([1, 1, 1, 2]), EXAMPLES):
+        column.button(example.replace("@", "\\@"), on_click=use, args=(example,),
+                      width="stretch")
+    if state.password:
+        show_result(state.password)
 
 
-def back_to_top(place):
-    """Scroll up when the screen changes, because phones keep their position."""
-    st.html(f"<script>/* {place} */ document.querySelector"
-            "('[data-testid=\"stMain\"]')?.scrollTo(0, 0);</script>",
-            unsafe_allow_javascript=True)
+def show_result(password):
+    result = checker.check(password)
+    level, colour = result["level"], COLOURS[result["level"]]
+    meter = "".join(f'<i style="background:{colour}"></i>' if i <= level else "<i></i>"
+                    for i in range(5))
+    rule = "passes" if checker.old_rule(password) else "fails"
+    st.html(f'<div class="verdict"><p class="word" style="color:{colour}">{result["name"]}</p>'
+            f'<div class="meter">{meter}</div>'
+            f'<p>Time to guess it after a data leak: <b>{result["time"]}</b></p>'
+            f'<p>The usual rule (8 characters with a capital, small letter, number and '
+            f'symbol): <b>{rule}</b></p></div>')
 
+    st.html("<h2>What an attacker sees</h2>" + '<div class="pieces">' + "".join(
+        f'<div class="piece {"" if kind else "free"}"><b>{html.escape(text)}</b>'
+        f'<span>{kind or "no pattern found"}</span></div>'
+        for text, kind in result["pieces"]) + "</div>")
 
-def tiles(items):
-    st.html('<div class="tiles">' + "".join(
-        f'<div class="tile {kind}"><p>{title}</p><b>{value}</b></div>'
-        for title, value, kind in items) + "</div>")
+    if level == 4:
+        st.html("<h2>What to do next</h2><p>Use it for one account only, and turn on "
+                "multi-factor authentication.</p>")
+    elif result["advice"]:
+        st.html("<h2>How to fix it</h2><ul>" + "".join(
+            f"<li>{tip}</li>" for tip in result["advice"]) + "</ul>")
 
-
-def topic_bars(topics, ending):
-    """Draw a before bar and an after bar for each topic, from 0 to 100%."""
-    rows = "".join(
-        f'<div class="bar"><p><b>{topic}</b><span>{ending(a, b)}</span></p>'
-        f'<div><div class="before" style="width:{a:.1f}%"></div>'
-        f'<div class="after" style="width:{b:.1f}%"></div></div></div>'
-        for topic, (a, b) in topics.items())
-    st.html('<div class="key"><span><i class="before"></i>Before the lesson</span>'
-            f'<span><i class="after"></i>After the lesson</span></div>{rows}')
-
-
-# ---------- actions ----------
-def start():
-    first = storage.next_form()
-    forms = [FORM_A, FORM_B] if first == "A" else [FORM_B, FORM_A]
-    state.update(first=first, person=uuid.uuid4().hex, saved=None,
-                 pre_form=forms[0], post_form=forms[1])
-    start_test("Pre-test", forms[0])
-
-
-def start_test(name, form):
-    # Mix the order of the answers once, so it stays still while they choose.
-    orders = [random.sample([q[2]] + q[3], 4) for q in form]
-    go("question", name=name, form=form, orders=orders, answers=[])
-
-
-def answer(number, key):
-    choice = state.get(key)
-    if choice is None:
-        state.reminder = True
-        return
-    if number != len(state.answers):  # a second tap on the same button
-        return
-    state.answers.append(choice)
-    if len(state.answers) == len(state.form):
-        marks = analysis.score(state.form, state.answers)
-        if state.name == "Pre-test":
-            go("lesson", pre=marks, lesson=0)
-        else:
-            go("finish", post=marks)
-
-
-# ---------- screens ----------
-def home():
-    left, right = st.columns([1.5, 1], vertical_alignment="center", gap="large")
-    with left:
-        st.html("<h1>Is it real,<br>or is it bait?</h1>"
-                '<p class="big">Can you spot a scam before it catches you? Answer 12 '
-                "questions, read a short lesson, then try 12 new ones.</p>")
-        st.button("I agree, start", on_click=start)
-        st.html('<p class="small">This is a student project for CSC662. Taking part is '
-                "voluntary, and you can close the page at any time. Only your scores are "
-                "saved, under a number. Your name is never asked for.</p>")
-    with right:
-        picture = base64.b64encode(BAIT.encode()).decode()
-        st.html(f'<img class="bait" src="data:image/svg+xml;base64,{picture}" '
-                'alt="A message saying you won a phone, hanging from a fish hook">')
-    if not storage.settings():
-        st.warning("Test mode: scores are not going to the Google Sheet yet.")
-
-
-def question():
-    number, total = len(state.answers), len(state.form)
-    topic, words, _, _ = state.form[number]
-    top_bar(f"{state.name}: {number + 1} of {total}", (number + 1) / total)
-    st.html(f'<p class="topic">{topic}</p><h2>{html.escape(words)}</h2>')
-    key = f"{state.person}-{state.name}-{number}"
-    st.radio(words, state.orders[number], index=None, key=key,
-             label_visibility="collapsed", format_func=plain, width="stretch")
-    if state.pop("reminder", False):
-        st.warning("Please choose an answer first.")
-    st.button("Next", key=f"next-{key}", on_click=answer, args=(number, key))
-    back_to_top(key)
-
-
-def plain(words):
-    """Stop web addresses from turning into links, with an invisible character."""
-    return words.replace("https", "http\u2060s")
-
-
-def lesson():
-    index = state.lesson
-    topic, points = LESSON[index]
-    top_bar(f"Lesson {index + 1} of {len(LESSON)}", (index + 1) / len(LESSON))
-    st.html(f"<h2>{topic}</h2>" + "".join(
-        f'<div class="point"><b>{i}</b><p>{html.escape(point)}</p></div>'
-        for i, point in enumerate(points, 1)))
-    if index + 1 < len(LESSON):
-        st.button("Next", key=f"lesson-{index}", on_click=go, args=("lesson",),
-                  kwargs={"lesson": index + 1})
-    else:
-        st.button("Start the post-test", on_click=start_test,
-                  args=("Post-test", state.post_form))
-    back_to_top(f"lesson {index}")
-
-
-def finish():
-    pre, post = state.pre, state.post
-    if not state.saved:
+    if st.button("Has it been leaked before?"):
         try:
-            with st.spinner("Saving your score..."):
-                state.saved = storage.save(state.person, state.first, pre, post)
-        except (requests.RequestException, ValueError, KeyError) as problem:
-            print("Could not save:", problem)  # shown in Streamlit's log
-    top_bar(f"Participant {state.saved}" if state.saved else "Not saved yet")
-    if not state.saved:
-        st.error("Your score could not be saved. Please check your internet and try again.")
-        st.button("Try saving again")
-    before, after = sum(pre.values()), sum(post.values())
-    st.html("<h2>Thank you for taking part!</h2>")
-    tiles([("Before the lesson", f"{before} / {analysis.TOTAL}", "before"),
-           ("After the lesson", f"{after} / {analysis.TOTAL}", "after"),
-           ("Change", f"{after - before:+d}" if after != before else "0", "")])
-    most = analysis.PER_TOPIC
-    topic_bars({t: (100 * pre[t] / most, 100 * post[t] / most) for t in TOPICS},
-               lambda a, b: f"{a * most / 100:.0f} to {b * most / 100:.0f} of {most}")
-    weakest = min(TOPICS, key=lambda t: post[t])
-    if post[weakest] < most:
-        st.html(f'<p class="topic">Topic to review: {weakest}</p>')
-    if state.saved:
-        st.html('<p class="big">You can close this page now.</p>')
-    back_to_top("finish")
+            with st.spinner("Asking Have I Been Pwned..."):
+                count = leaks.times_leaked(password)
+        except requests.RequestException as problem:
+            print("Leak check failed:", problem)  # shown in Streamlit's log
+            st.warning("The leak check is not available right now. Please try again later.")
+        else:
+            if count:
+                st.error(f"Yes. It appears {count:,} times in known data leaks. Never use it.")
+            else:
+                st.success("Not found in known leaks. That alone does not make it strong.")
+    st.html('<p class="small">The leak check sends only the first 5 of 40 characters of a '
+            "scrambled code (a hash), never the password.</p>")
 
 
+def make_tab():
+    st.html("<h2>Five random words beat one clever word</h2>"
+            "<p>A computer must pick the words. Words that you choose yourself, such as a "
+            "song title, are easier to guess.</p>")
+    if "phrase" not in state:
+        make_phrase()
+    st.html(f'<div class="phrase">{state.phrase}</div>')
+    st.button("Make another", on_click=make_phrase)
+    size = len(checker.read("phrase_words.txt"))
+    st.html(f'<p class="small">Each word is one of {size:,}, so there are about '
+            f"{size ** 5 / 1e18:.0f} billion billion possible phrases. Better still, let a "
+            "password manager make and remember a different password for every account.</p>")
+
+
+@st.cache_data
 def results():
-    """The group's results, at the app's address followed by ?page=results"""
-    top_bar("Group results")
-    try:
-        rows = storage.load()
-    except (requests.RequestException, ValueError, KeyError) as problem:
-        print("Could not load:", problem)
-        st.error("The results could not be loaded. Check the Google Sheet set-up.")
-        return
-    if not rows:
-        st.html("<h2>No participants yet</h2>")
-        return
-    s = analysis.summarise(rows)
-    tiles([("Participants", s["n"], ""),
-           (f"Mean before, of {analysis.TOTAL}", f"{s['pre_mean']:.2f}", "before"),
-           (f"Mean after, of {analysis.TOTAL}", f"{s['post_mean']:.2f}", "after"),
-           ("Mean gain", f"{s['gain_mean']:+.2f}", "")])
-    topic_bars(s["topics"], lambda a, b: f"{a:.0f}% to {b:.0f}%")
-    st.code(analysis.report_text(s), language=None)
+    return experiment.run()
 
 
-showing_results = st.query_params.get("page") == "results"
-yellow = state.screen == "home" and not showing_results
-st.html(STYLE.replace("BACKGROUND", "#FFD02E" if yellow else "#FFFDF5"))
-if showing_results:
-    results()
-else:
-    {"home": home, "question": question, "lesson": lesson, "finish": finish}[state.screen]()
+def test_tab():
+    st.html("<h2>The usual rule accepts weak passwords</h2>"
+            "<p>We gave the same passwords to the usual 8-character rule and to this "
+            "checker. The leaked ones are real, and are not in the checker's own list. That list "
+            "is in small letters, so the rule rejects it too.</p>"
+            '<div class="key"><span><i style="background:#FFD02E"></i>Passes the rule</span>'
+            '<span><i style="background:#1F3FD6"></i>Rated Good or Strong here</span></div>')
+    bars = ""
+    for row in results():
+        bars += f'<div class="bar"><p>{row["group"]} ({row["n"]:,})</p>'
+        for share, colour in ((row["rule"], "#FFD02E"), (sum(row["levels"][3:]), "#1F3FD6")):
+            bars += (f'<div><i style="width:{0.85 * share:.1f}%;background:{colour}"></i>'
+                     f"<span>{share:.0f}%</span></div>")
+        bars += "</div>"
+    st.html(bars)
+
+
+st.html(STYLE)
+st.html('<div class="hero"><h1>How fast can it be guessed?</h1><p>See a password the way an '
+        "attacker does, then learn how to make a better one.</p></div>")
+one, two, three = st.tabs(["Check a password", "Make a strong one", "Our test"])
+with one:
+    check_tab()
+with two:
+    make_tab()
+with three:
+    test_tab()
+st.html('<p class="small">CSC662 student project. Estimates assume 10,000 guesses a second. '
+        "A site that stores passwords badly can be broken far faster.</p>")
